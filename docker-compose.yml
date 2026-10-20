@@ -16,3 +16,20 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
+
+  sentinel-teams-dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: sentinel-teams-dashboard
+    environment:
+      GATEWAY_URL: http://sentinel-teams-gateway:8000
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}
+      USER_ID_SIGNING_SECRET: ${USER_ID_SIGNING_SECRET}
+      DASHBOARD_USER_ID: ${DASHBOARD_USER_ID:-dashboard-operator}
+    ports:
+      - "3100:3100"
+    depends_on:
+      sentinel-teams-gateway:
+        condition: service_healthy
+    restart: unless-stopped

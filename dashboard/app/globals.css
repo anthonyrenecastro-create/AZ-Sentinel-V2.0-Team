@@ -1,0 +1,73 @@
+:root {
+  --bg: #05060e;
+  --panel: #0b0e1c;
+  --panel-2: #11152b;
+  --line: #232946;
+  --text: #e8ecff;
+  --muted: #9aa3c7;
+  --accent: #7c8cff;
+  --gold: #ffd479;
+  --green: #4ade80;
+  --red: #f87171;
+  --amber: #fbbf24;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: radial-gradient(1200px 600px at 20% -10%, #141a3a 0%, var(--bg) 55%) fixed, var(--bg);
+  color: var(--text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.nav {
+  display: flex; gap: 1.25rem; align-items: center;
+  padding: 0.9rem 1.5rem; border-bottom: 1px solid var(--line);
+  background: rgba(5, 6, 14, 0.85); position: sticky; top: 0; z-index: 10;
+  backdrop-filter: blur(8px);
+}
+.nav .brand { font-weight: 800; letter-spacing: 0.04em; color: var(--gold); }
+.nav a { color: var(--muted); font-size: 0.92rem; }
+.nav a:hover { color: var(--text); }
+main { max-width: 1100px; margin: 0 auto; padding: 1.75rem 1.5rem 4rem; }
+h1 { font-size: 1.6rem; margin: 0 0 1.25rem; }
+h2 { font-size: 1.15rem; margin: 1.75rem 0 0.75rem; color: var(--gold); }
+.card {
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line); border-radius: 12px;
+  padding: 1.1rem 1.25rem; margin-bottom: 1rem;
+}
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.kv { display: flex; justify-content: space-between; padding: 0.3rem 0; border-bottom: 1px dashed var(--line); font-size: 0.9rem; }
+.kv:last-child { border-bottom: none; }
+.kv .k { color: var(--muted); }
+.badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+.badge.green { background: rgba(74,222,128,.15); color: var(--green); border: 1px solid rgba(74,222,128,.4); }
+.badge.red { background: rgba(248,113,113,.15); color: var(--red); border: 1px solid rgba(248,113,113,.4); }
+.badge.amber { background: rgba(251,191,36,.15); color: var(--amber); border: 1px solid rgba(251,191,36,.4); }
+.badge.blue { background: rgba(124,140,255,.15); color: var(--accent); border: 1px solid rgba(124,140,255,.4); }
+button, .btn {
+  background: var(--accent); color: #0a0c18; border: none; border-radius: 8px;
+  padding: 0.5rem 1rem; font-weight: 700; cursor: pointer; font-size: 0.9rem;
+}
+button:hover { filter: brightness(1.1); }
+button.danger { background: var(--red); }
+button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+input, select, textarea {
+  background: #0a0d1d; color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 0.5rem 0.65rem; font-size: 0.9rem; width: 100%;
+}
+input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); }
+label { display: block; font-size: 0.82rem; color: var(--muted); margin: 0.6rem 0 0.25rem; }
+.form-row { display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; }
+.form-row > div { flex: 1; min-width: 180px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; }
+.err { color: var(--red); background: rgba(248,113,113,.08); border: 1px solid rgba(248,113,113,.35); border-radius: 8px; padding: 0.6rem 0.9rem; margin: 0.75rem 0; }
+pre { background: #080b18; border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem; overflow: auto; font-size: 0.8rem; max-height: 420px; }
+.score-bar { height: 10px; background: #1a2038; border-radius: 999px; overflow: hidden; }
+.score-bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--gold)); }
+footer { text-align: center; color: var(--muted); font-size: 0.78rem; padding: 2rem 0; }
