@@ -11,7 +11,7 @@ Built from the Phase-Lock Teams gateway (Sept 2026), rebranded and hardened for 
 - **Phase 1** ✅: maturin build verified (`phase_lock_core` compiles, imports, `DriftEngine` exposed), real-engine test suite green (20/20 with `REQUIRE_REAL_ENGINE=1`, including `test_real_engine_behaviour`), `render.yaml` added. Note: Docker image build not yet verified (no Docker in build env) — first Render deploy will prove it.
 - **Phase 2**: honesty pass (see CHANGES.md "Still open")
 - **Phase 3**: Next.js team dashboard (organizations, workspaces, keys, audit, analytics, stabilize playground) — **DONE** in `dashboard/` (BFF holds gateway secrets server-side; verified end-to-end 2026-10-19)
-- **Phase 4**: Postgres deploy + end-to-end key lifecycle
+- **Phase 4**: Postgres deploy + end-to-end key lifecycle — **DONE**: compose stack (db + gateway + dashboard), Render blueprint (`render.yaml`) with managed postgres; key lifecycle verified on local postgres 2026-10-19 (create → scoped stabilize → wrong secret 401 → cross-workspace 403 → revoke → 403; data survives a full gateway restart)
 
 ---
 
@@ -304,7 +304,7 @@ helm install phase-lock-gateway ./helm/phase-lock-gateway
 
 ## Performance & honesty notes
 
-- Latency is ~150 ms per stabilize call (220-step mesh simulation in the Rust engine).
+- Measured latency (2026-10-19, sandbox VM, 48-value window, HTTP through the gateway): ~400 ms median per stabilize call. HRM v2 does more work per step than v1 (memory/cognition/geometry/ledger), and latency scales with window length; measure on your own hardware before quoting throughput.
 - The drift score blends `baseline_drift` (65%) with the HRM mesh score (35%); see `docs/hrm-benchmark.md` for the measured detection comparison.
 - **HRM v2** (faithful reimplementation of HRM_FORMAL 4.0): memory, cognition (predictive latent + residual), adaptive geometry, hierarchy (regional prototypes), canonical bounded-cubic reaction, utility-scored topology events, and an Axiom 5 attribution ledger (`ledger_residual` ≈ 0). `hrm_score` is built from spec-named signals (prediction residual, field energy deviation, geometric stress) with declared diagnostic weights.
 - Telemetry counters are named for what they count: `high_risk_interventions` (red/high-risk decisions triggering fallback or human review — not confirmed prevented incidents), `missed_detection_total` (operator corrections on green-rated requests).
