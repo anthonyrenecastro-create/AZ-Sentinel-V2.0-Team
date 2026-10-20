@@ -1,7 +1,8 @@
 FROM python:3.12-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PATH="/root/.cargo/bin:${PATH}"
 
 WORKDIR /app
 
@@ -10,13 +11,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
     pkg-config \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 
 COPY requirements-dev.txt /app/requirements-dev.txt
 RUN python -m pip install --upgrade pip && python -m pip install -r /app/requirements-dev.txt
 
+# Build the Rust engine into a wheel and install it (maturin develop needs a venv; build+install is container-safe)
 COPY rust /app/rust
-RUN python -m pip install maturin && cd /app/rust && maturin develop --release
+RUN cd /app/rust && maturin build --release --out /tmp/wheels && python -m pip install /tmp/wheels/phase_lock_core-*.whl && rm -rf /tmp/wheels
 
 COPY gateway /app/gateway
 COPY README.md /app/README.md

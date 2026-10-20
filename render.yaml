@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: az-sentinel-v2-team
+    runtime: docker
+    plan: free
+    healthCheckPath: /v1/health
+    envVars:
+      - key: GATEWAY_API_KEY
+        generateValue: true
+      - key: USER_ID_SIGNING_SECRET
+        generateValue: true
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: TEAM_STORE_BACKEND
+        value: memory
