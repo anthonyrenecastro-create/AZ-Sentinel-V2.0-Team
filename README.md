@@ -8,7 +8,7 @@ Built from the Phase-Lock Teams gateway (Sept 2026), rebranded and hardened for 
 
 ## Roadmap
 
-- **Phase 1**: maturin build verification, real-engine test suite, render.yaml
+- **Phase 1** ✅: maturin build verified (`phase_lock_core` compiles, imports, `DriftEngine` exposed), real-engine test suite green (20/20 with `REQUIRE_REAL_ENGINE=1`, including `test_real_engine_behaviour`), `render.yaml` added. Note: Docker image build not yet verified (no Docker in build env) — first Render deploy will prove it.
 - **Phase 2**: honesty pass (see CHANGES.md "Still open")
 - **Phase 3**: Next.js team dashboard (organizations, workspaces, keys, audit, analytics, stabilize playground)
 - **Phase 4**: Postgres deploy + end-to-end key lifecycle
