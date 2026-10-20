@@ -49,7 +49,12 @@ With 96-point windows: stable 0% red and 1.3% yellow; a 1 sd shift is 100% red. 
 ## Still open
 
 - **Token savings:** there is no token counting or trimming logic in the codebase yet. Remove "token savings" and "fewer hallucinations" claims from the UI and marketing until they're built and measured.
+  - *Phase 2 (2026-10-19): README claim softened — hallucination/cost effects now labeled hypothesized, not measured.*
 - **HRM value is unproven.** It's now 35% of the score. Benchmark it against `baseline_drift` alone on labeled drift data, and keep it only if it improves detection.
+  - *Phase 2 (2026-10-19): benchmarked — see `docs/hrm-benchmark.md`. HRM adds +0.0000 AUC on coarse drift and -0.0015 on subtle drift; HRM alone AUC 0.78 vs baseline 0.97. Weight change is a product decision, not yet made.*
 - **Latency is about 150 ms per call** (220-step mesh simulation), mostly spent in the HRM mesh.
+  - *Phase 2 (2026-10-19): now documented in README "Performance & honesty notes".*
 - **`text` is accepted but not used** by the engine.
+  - *Phase 2 (2026-10-19): schema now documents this explicitly ("currently NOT consumed by the stabilization engine").*
 - **Telemetry wording:** `false_positive_total` counts "corrected while green," which is a missed detection. `drift_incidents_prevented` counts red decisions, not confirmed prevented incidents. Consider renaming both.
+  - *Phase 2 (2026-10-19): RENAMED — `false_positive_total` -> `missed_detection_total`, `drift_incidents_prevented` -> `high_risk_interventions` (code, Prometheus metrics, replay report, tests).*

@@ -8,9 +8,9 @@ class TelemetrySnapshot:
     requests_total: int
     stabilize_success_total: int
     stabilize_error_total: int
-    drift_incidents_prevented: int
+    high_risk_interventions: int
     feedback_total: int
-    false_positive_total: int
+    missed_detection_total: int
     p95_latency_ms: float
 
 
@@ -19,9 +19,9 @@ class _MutableCounters:
     requests_total: int = 0
     stabilize_success_total: int = 0
     stabilize_error_total: int = 0
-    drift_incidents_prevented: int = 0
+    high_risk_interventions: int = 0
     feedback_total: int = 0
-    false_positive_total: int = 0
+    missed_detection_total: int = 0
     latencies_ms: list[float] | None = None
 
     def __post_init__(self) -> None:
@@ -40,9 +40,9 @@ class _MutableCounters:
             requests_total=self.requests_total,
             stabilize_success_total=self.stabilize_success_total,
             stabilize_error_total=self.stabilize_error_total,
-            drift_incidents_prevented=self.drift_incidents_prevented,
+            high_risk_interventions=self.high_risk_interventions,
             feedback_total=self.feedback_total,
-            false_positive_total=self.false_positive_total,
+            missed_detection_total=self.missed_detection_total,
             p95_latency_ms=p95,
         )
 
@@ -85,7 +85,7 @@ class TelemetryStore:
                 else:
                     counters.stabilize_error_total += 1
                 if prevented_incident:
-                    counters.drift_incidents_prevented += 1
+                    counters.high_risk_interventions += 1
                 counters.latencies_ms.append(elapsed_ms)
                 if len(counters.latencies_ms) > 5000:
                     counters.latencies_ms = counters.latencies_ms[-5000:]
@@ -103,7 +103,7 @@ class TelemetryStore:
                     continue
                 counters.feedback_total += 1
                 if corrected and risk_level == "green":
-                    counters.false_positive_total += 1
+                    counters.missed_detection_total += 1
 
     def snapshot(self, org_id: str | None = None, workspace_id: str | None = None) -> TelemetrySnapshot:
         with self._lock:
@@ -133,12 +133,12 @@ class TelemetryStore:
             f"gateway_stabilize_success_total{labels} {s.stabilize_success_total}",
             "# TYPE gateway_stabilize_error_total counter",
             f"gateway_stabilize_error_total{labels} {s.stabilize_error_total}",
-            "# TYPE gateway_drift_incidents_prevented_total counter",
-            f"gateway_drift_incidents_prevented_total{labels} {s.drift_incidents_prevented}",
+            "# TYPE gateway_high_risk_interventions_total counter",
+            f"gateway_high_risk_interventions_total{labels} {s.high_risk_interventions}",
             "# TYPE gateway_feedback_total counter",
             f"gateway_feedback_total{labels} {s.feedback_total}",
-            "# TYPE gateway_false_positive_total counter",
-            f"gateway_false_positive_total{labels} {s.false_positive_total}",
+            "# TYPE gateway_missed_detection_total counter",
+            f"gateway_missed_detection_total{labels} {s.missed_detection_total}",
             "# TYPE gateway_stabilize_latency_p95_ms gauge",
             f"gateway_stabilize_latency_p95_ms{labels} {s.p95_latency_ms:.3f}",
         ]

@@ -27,7 +27,7 @@ def test_replay_harness_reports_totals(app_modules):
     report = replay_requests(service, reqs)
     assert report.total_requests == 2
     assert 0.0 <= report.avg_drift_score <= 1.0
-    assert report.incidents_prevented >= 1
+    assert report.high_risk_interventions >= 1
 
 
 def test_replay_harness_handles_empty_input(app_modules):
@@ -36,5 +36,5 @@ def test_replay_harness_handles_empty_input(app_modules):
     _, routes, _ = app_modules
     report = replay_requests(routes.service, [])
     assert report.total_requests == 0
-    assert report.incidents_prevented == 0
+    assert report.high_risk_interventions == 0
     assert report.avg_drift_score == 0.0

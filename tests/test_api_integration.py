@@ -60,7 +60,7 @@ def test_feedback_and_telemetry_collect_slos(client):
     assert metrics["requests_total"] >= 1
     assert metrics["stabilize_success_total"] >= 1
     assert metrics["feedback_total"] >= 1
-    assert metrics["false_positive_total"] >= 1
+    assert metrics["missed_detection_total"] >= 1
     assert metrics["p95_latency_ms"] >= 0.0
 
     telemetry_prom = client.get("/v1/telemetry?format=prometheus")

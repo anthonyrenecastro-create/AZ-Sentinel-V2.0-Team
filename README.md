@@ -26,7 +26,7 @@ An API gateway middleware that helps reduce LLM/data drift using a full HRM mani
 - Input: model outputs, embeddings, metadata, and metric streams.
 - Engine: 24-D mesh phase-lock with topology-aware stabilization in Rust.
 - Output: bounded corrected signal + drift score + risk/action policy.
-- Outcome: fewer hallucination cascades, lower retraining frequency, and lower infra spend.
+- Outcome: bounded corrected signal + drift score + risk/action policy. (Hallucination-reduction, retraining-frequency, and infra-spend effects are hypothesized, not yet measured — no token counting or trimming exists yet.)
 
 ### 2) Commercial API contract
 
@@ -301,3 +301,9 @@ helm install phase-lock-gateway ./helm/phase-lock-gateway
 - Output vector is always bounded in `[-1, 1]` and length 24.
 - Drift score is bounded in `[0, 1]`.
 - Diagnostics now include stronger runtime metrics: `energy_level`, `stress_level`, `drift_ema`, `drift_trend`, `topology_volatility`, `surgery_rate`, `surgery_total`.
+
+## Performance & honesty notes
+
+- Latency is ~150 ms per stabilize call (220-step mesh simulation in the Rust engine).
+- The drift score blends `baseline_drift` (65%) with the HRM mesh score (35%); see `docs/hrm-benchmark.md` for the measured detection comparison.
+- Telemetry counters are named for what they count: `high_risk_interventions` (red/high-risk decisions triggering fallback or human review — not confirmed prevented incidents), `missed_detection_total` (operator corrections on green-rated requests).

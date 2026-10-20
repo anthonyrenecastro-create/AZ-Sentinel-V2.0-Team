@@ -10,7 +10,7 @@ class StabilizeRequest(BaseModel):
     tenant_id: str = Field(..., min_length=1, max_length=128)
     request_id: str = Field(..., min_length=1, max_length=128)
     workspace_id: str | None = Field(default=None, min_length=1, max_length=128)
-    text: str | None = None
+    text: str | None = Field(default=None, description="Accepted for API compatibility; currently NOT consumed by the stabilization engine (reserved for future use).")
     embedding: list[float] | None = None
     metric_window: conlist(float, min_length=24, max_length=4096)
     metadata: dict[str, Any] = Field(default_factory=dict, max_length=128)
