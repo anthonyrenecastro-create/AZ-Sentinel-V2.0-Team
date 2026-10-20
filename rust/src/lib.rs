@@ -58,6 +58,13 @@ impl DriftEngine {
         d.set_item("psi", out.psi)?;
         d.set_item("embedding_shift", out.embedding_shift)?;
         d.set_item("hrm_score", out.hrm_score)?;
+        d.set_item("prediction_residual", out.prediction_residual)?;
+        d.set_item("memory_norm", out.memory_norm)?;
+        d.set_item("geometry_energy", out.geometry_energy)?;
+        d.set_item("ledger_residual", out.ledger_residual)?;
+        d.set_item("correction_total", out.correction_total)?;
+        d.set_item("events_accepted", out.events_accepted)?;
+        d.set_item("events_rejected", out.events_rejected)?;
         Ok(d.into())
     }
 

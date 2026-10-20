@@ -23,6 +23,14 @@ pub struct EngineOutput {
     pub psi: f64,
     pub embedding_shift: f64,
     pub hrm_score: f64,
+    // HRM v2 diagnostics (formal blocks)
+    pub prediction_residual: f64, // C: |target - pred| mean (eq 26)
+    pub memory_norm: f64,         // M: mean |M| (eq 21)
+    pub geometry_energy: f64,     // G: E_geom at call end (eq 18/19)
+    pub ledger_residual: f64,     // Axiom 5: |ΔΦ - Σ recorded| (should be ~0)
+    pub correction_total: f64,    // Axiom 4: lifetime recorded corrections
+    pub events_accepted: f64,
+    pub events_rejected: f64,
 }
 
 const BASELINE_MAX_SAMPLES: usize = 4096;
@@ -174,6 +182,41 @@ pub struct BaselineSnapshot {
     pub embedding: Option<Vec<f64>>,
 }
 
+#[derive(Debug, Clone, Default)]
+struct LedgerAccum {
+    proposed: f64,   // signed Σ of all continuous contributions (Axiom 2 common snapshot)
+    applied: f64,    // signed Σ of actual ΔΦ
+    correction: f64, // signed Σ of clamp gaps (Axiom 4 recorded corrections)
+    steps: u64,
+}
+
+/// HRM v2: faithful to HRM_FORMAL 4.0 §8-9 (field/geometry/topology/memory/cognition/hierarchy).
+/// Missing-in-v1 blocks added: M (decaying memory traces), C (predictive latent + residual),
+/// G adaptation (stress-guided descent, eq 18), H (regional prototypes with coarse feedback),
+/// canonical bounded-cubic reaction, per-call attribution ledger (Axiom 5), recorded corrections
+/// (Axiom 4), utility-scored topology events (eq 20).
+const N_REGIONS: usize = 4;
+const MEM_DECAY: f64 = 0.10; // Λ in eq 21
+const W_MEM: f64 = 0.05; // W_ΦM coupling gain
+const W_INPUT: f64 = 0.10; // P_Φ(U): metric-stream input projection gain
+const W_NONLOCAL: f64 = 0.10; // regional prototype gain (eq 16)
+const REACT_B: f64 = 0.35; // R(φ) = φ - b·φ³, bounded cubic
+const DIFF_D: f64 = 0.08; // diffusion coefficient D
+const GEOM_ETA: f64 = 0.05; // geometry descent rate η_G
+const GEOM_KAPPA: f64 = 0.10; // anchor penalty κ
+const COG_ETA: f64 = 0.05; // predictor learning rate
+const GUIDE_W: f64 = 0.05; // guidance gain into state evolution
+// hrm_score diagnostic weights — declared per §15, NOT theory-derived; fixed before testing.
+const W_RESID: f64 = 0.50; // cognition prediction residual
+const W_ENERGY: f64 = 0.30; // field energy deviation (eq 17)
+const W_STRESS: f64 = 0.20; // geometric stress (eq 18/19)
+// Topology event costs (eq 20 utility-minus-cost).
+const COST_EDGE_FLIP: f64 = 0.10;
+const COST_HOLE: f64 = 0.30;
+const COST_HANDLE: f64 = 0.50;
+const COST_BRIDGE: f64 = 0.20;
+const COST_MERGE: f64 = 0.15;
+
 #[derive(Debug, Clone)]
 pub struct EngineState {
     nx: usize,
@@ -186,7 +229,17 @@ pub struct EngineState {
     vertices: Vec<[f64; 2]>,
     faces: BTreeSet<[usize; 3]>,
     edges: BTreeSet<(usize, usize)>,
-    phi: Vec<Vec<f64>>, // n_fields x n_vertices
+    phi: Vec<Vec<f64>>, // n_fields x n_vertices — Φ block
+    // --- HRM v2 blocks ---
+    mem: Vec<Vec<f64>>,   // M block: decaying memory traces, same shape as phi
+    pred: [f64; 24],      // C block: predictive latent for target24
+    proto_ema: Vec<Vec<f64>>, // H block: 4 regions x n_fields coarse states
+    g0: Vec<[f64; 2]>,    // G anchor coordinates (distortion reference)
+    ledger: LedgerAccum,  // Axiom 5 per-call attribution
+    correction_total: u64, // Axiom 4 recorded corrections (lifetime)
+    events_accepted: u64,
+    events_rejected: u64,
+    conc_ema: f64, // running baseline of stress concentration for event scoring
     drift_ema: f64,
     drift_trend: f64,
     energy_ema: f64,
@@ -211,6 +264,15 @@ impl EngineState {
             faces: BTreeSet::new(),
             edges: BTreeSet::new(),
             phi: Vec::new(),
+            mem: Vec::new(),
+            pred: [0.0_f64; 24],
+            proto_ema: Vec::new(),
+            g0: Vec::new(),
+            ledger: LedgerAccum::default(),
+            correction_total: 0,
+            events_accepted: 0,
+            events_rejected: 0,
+            conc_ema: 0.5,
             drift_ema: 0.0,
             drift_trend: 0.0,
             energy_ema: 0.0,
@@ -228,6 +290,11 @@ impl EngineState {
 
         state.make_initial_complex();
         state.initialize_fields();
+        // HRM v2 block initialization
+        let nv = state.vertices.len();
+        state.mem = vec![vec![0.0_f64; nv]; state.n_fields];
+        state.proto_ema = vec![vec![0.0_f64; state.n_fields]; N_REGIONS];
+        state.g0 = state.vertices.clone();
         state
     }
 
@@ -280,20 +347,37 @@ impl EngineState {
         let steps = clean_metrics.len().clamp(24, 220);
         let dt = 0.0015 + 0.0005 * (metric_std.tanh().abs());
 
+        // Per-call ledger reset (Axiom 5)
+        self.ledger = LedgerAccum::default();
+        let phi_before = self.phi.clone();
+
+        // C block (eq 24/26): prediction residual BEFORE updating the predictor.
+        let mut resid_sum = 0.0;
+        for i in 0..24 {
+            resid_sum += (target24[i] - self.pred[i]).abs();
+        }
+        let prediction_residual = resid_sum / 24.0;
+        for i in 0..24 {
+            self.pred[i] = (self.pred[i] + COG_ETA * (target24[i] - self.pred[i])).clamp(-1.0, 1.0);
+        }
+
         for local_step in 0..steps {
             self.step(dt, local_step as u64, &target24, emb_mean, emb_energy);
         }
 
-        let innovation = self
-            .state_vec
-            .iter()
-            .zip(target24.iter())
-            .map(|(s, t)| (s - t).abs())
-            .sum::<f64>()
-            / 24.0;
+        // Axiom 5 check: applied = proposed − corrections, up to residual.
+        // residual/reported = |applied − (proposed − correction)| / (|applied| + eps) ≈ 0.
+        let mut applied_signed = 0.0;
+        for n in 0..self.n_fields {
+            for i in 0..self.vertices.len() {
+                applied_signed += self.phi[n][i] - phi_before[n][i];
+            }
+        }
+        self.ledger.applied = applied_signed;
+        let ledger_residual = (applied_signed - (self.ledger.proposed - self.ledger.correction)).abs()
+            / (applied_signed.abs() + 1e-9);
+        let ledger_residual = ledger_residual.min(1.0);
 
-        let spread = self.state_vec.iter().map(|v| v.abs()).sum::<f64>() / 24.0;
-        let volatility = (metric_std / (metric_abs_mean + 1e-6)).tanh().abs();
 
         let euler_chi = self.euler_characteristic();
         let genus = self.genus();
@@ -308,9 +392,16 @@ impl EngineState {
 
         let energy_level = self.energy();
 
-        let topology_pressure = ((genus / 12.0) + (beta1 / 8.0) + (stress_level / 3.0).tanh()).clamp(0.0, 1.0);
-        let hrm_score = (0.40 * innovation + 0.24 * volatility + 0.16 * spread + 0.20 * topology_pressure)
-            .clamp(0.0, 1.0);
+        let geometry_energy = self.geom_energy();
+
+        // HRM v2 diagnostic (§15: declared weights, not neutral truth).
+        // Signals are spec-named quantities: cognition residual (eq 26),
+        // field-energy deviation vs EMA (eq 17), geometric stress (eq 18/19).
+        let energy_dev = ((energy_level - self.energy_ema).abs() / (0.05 + self.energy_ema.abs())).tanh();
+        let hrm_score = (W_RESID * (prediction_residual / 0.3).tanh()
+            + W_ENERGY * energy_dev
+            + W_STRESS * (stress_level / 3.0).tanh())
+        .clamp(0.0, 1.0);
 
         // Reference-baseline comparison. During warm-up the baseline is being learned and
         // the score falls back to the HRM heuristic alone.
@@ -367,6 +458,23 @@ impl EngineState {
             psi,
             embedding_shift,
             hrm_score,
+            prediction_residual,
+            memory_norm: {
+                let mut s = 0.0;
+                let mut c = 0usize;
+                for f in &self.mem {
+                    for v in f {
+                        s += v.abs();
+                        c += 1;
+                    }
+                }
+                if c == 0 { 0.0 } else { s / c as f64 }
+            },
+            geometry_energy,
+            ledger_residual,
+            correction_total: self.correction_total as f64,
+            events_accepted: self.events_accepted as f64,
+            events_rejected: self.events_rejected as f64,
         }
     }
 
@@ -467,48 +575,161 @@ impl EngineState {
         }
     }
 
+    fn region_of(&self, i: usize) -> usize {
+        let ix = i % self.nx.max(1);
+        let iy = i / self.nx.max(1);
+        (if ix >= self.nx / 2 { 1 } else { 0 }) + 2 * (if iy >= self.ny / 2 { 1 } else { 0 })
+    }
+
+    /// H block (eq 25): regional prototypes — region means of the field snapshot.
+    fn regional_prototypes(&self, snap: &[Vec<f64>]) -> Vec<Vec<f64>> {
+        let mut proto = vec![vec![0.0_f64; self.n_fields]; N_REGIONS];
+        let mut counts = [0usize; N_REGIONS];
+        for i in 0..self.vertices.len() {
+            counts[self.region_of(i)] += 1;
+        }
+        for n in 0..self.n_fields {
+            for i in 0..self.vertices.len() {
+                proto[self.region_of(i)][n] += snap[n][i] / counts[self.region_of(i)].max(1) as f64;
+            }
+        }
+        proto
+    }
+
+    /// Field energy E (eq 17): Σ_edges w_ij ‖φ_i − φ_j‖² over the mean field.
+    fn geom_energy(&self) -> f64 {
+        if self.edges.is_empty() {
+            return 0.0;
+        }
+        let mean = self.mean_field();
+        let (median, _m) = self.edge_stats();
+        let mut e = 0.0;
+        for &(i, j) in &self.edges {
+            let d = self.distance(i, j);
+            let w = (-d / median).exp();
+            let dv = mean[i] - mean[j];
+            e += w * dv * dv;
+        }
+        e / self.edges.len() as f64
+    }
+
+    /// Median edge length + weights helper (mirrors laplacian weighting).
+    fn edge_stats(&self) -> (f64, f64) {
+        let mut lengths: Vec<f64> = self.edges.iter().map(|&(i, j)| self.distance(i, j)).collect();
+        lengths.sort_by(|a, b| a.total_cmp(b));
+        let median = if lengths.is_empty() { 1.0 } else { lengths[lengths.len() / 2] + 1e-8 };
+        (median, median)
+    }
+
+    /// G block (eq 18): coordinates descend E_geom = field energy + κ·distortion anchor.
+    /// Slow timescale — called every 20 local steps. Domain clips are recorded corrections.
+    fn geometry_step(&mut self) {
+        let mean = self.mean_field();
+        let (median, _) = self.edge_stats();
+        let nv = self.vertices.len();
+        let mut grad = vec![[0.0_f64; 2]; nv];
+        for &(i, j) in &self.edges {
+            let d = self.distance(i, j).max(1e-6);
+            let w = (-d / median).exp();
+            let dv = mean[i] - mean[j];
+            let dw_dd = -w / median;
+            // ∂E/∂g_i via chain rule on w(d): dw/dd · dv² · (g_i−g_j)/d
+            for k in 0..2 {
+                let gi = self.vertices[i][k];
+                let gj = self.vertices[j][k];
+                let g = dw_dd * dv * dv * (gi - gj) / d;
+                grad[i][k] += g;
+                grad[j][k] -= g;
+            }
+        }
+        for i in 0..nv {
+            for k in 0..2 {
+                let anchor = 2.0 * GEOM_KAPPA * (self.vertices[i][k] - self.g0[i][k]);
+                let mut v = self.vertices[i][k] - GEOM_ETA * (grad[i][k] / self.edges.len().max(1) as f64 + anchor);
+                if v > 3.5 {
+                    v = 3.5;
+                    self.correction_total += 1;
+                } else if v < -3.5 {
+                    v = -3.5;
+                    self.correction_total += 1;
+                }
+                self.vertices[i][k] = v;
+            }
+        }
+    }
+
     fn step(&mut self, dt: f64, local_step: u64, target24: &[f64; 24], emb_mean: f64, emb_energy: f64) {
         let n_vertices = self.vertices.len();
         if n_vertices == 0 {
             return;
         }
 
-        let mean_field = self.mean_field();
-        let resonance = self.resonant_forcing();
-        let symbolic = self.symbolic_forcing();
+        // Axiom 2: ALL contributions proposed from the same immutable snapshot.
+        let snap = self.phi.clone();
 
-        let mut new_phi = self.phi.clone();
-
-        for n in 0..self.n_fields {
-            let field = &self.phi[n];
-            let l_field = self.laplacian_apply(field);
-            let l2_field = self.laplacian_apply(&l_field);
-
-            for i in 0..n_vertices {
-                let lap = -l_field[i];
-                let reaction = match n {
-                    0 => field[i] - field[i].powi(3),
-                    1 => field[i].sin() + 0.1 * field[i].powi(3),
-                    2 => field[i] * (1.0 - field[i] * field[i]),
-                    3 => -0.2 * field[i].powi(5),
-                    4 => field[i] * (field[i].abs() + 1e-3).ln(),
-                    5 => field[i].powi(3) * lap,
-                    6 => -0.01 * l2_field[i],
-                    7 => 0.1 * field[i].clamp(-1.5, 1.5).sinh(),
-                    8 => field[i].powi(2) * lap,
-                    _ => -0.005 * l2_field[i],
-                };
-
-                let coupling = 0.05 * resonance[i] * (mean_field[i] - field[i]);
-                let forcing = 0.05 * symbolic[i] + 0.02 * emb_mean.tanh() + 0.01 * emb_energy.tanh();
-
-                new_phi[n][i] = (new_phi[n][i] + dt * (0.08 * lap + 0.35 * reaction + coupling + forcing))
-                    .clamp(-3.0, 3.0);
+        // H block: update regional prototypes from the snapshot (slow EMA feedback).
+        let proto = self.regional_prototypes(&snap);
+        for r in 0..N_REGIONS {
+            for n in 0..self.n_fields {
+                self.proto_ema[r][n] = 0.95 * self.proto_ema[r][n] + 0.05 * proto[r][n];
             }
         }
 
-        self.phi = new_phi;
+        let mut new_phi = snap.clone();
+        let mut new_mem = self.mem.clone();
 
+        for n in 0..self.n_fields {
+            let field = &snap[n];
+            let l_field = self.laplacian_apply(field);
+
+            for i in 0..n_vertices {
+                let region = self.region_of(i);
+                // Φ̇ (eq 12): diffusion + bounded-cubic reaction + nonlocal (H) + memory (M) + input
+                let a_diff = -DIFF_D * l_field[i]; // −D·L(G,T)Φ (laplacian_apply is D−W form)
+                let a_react = field[i] - REACT_B * field[i].powi(3); // R(Φ), bounded cubic
+                let a_nonlocal = W_NONLOCAL * (self.proto_ema[region][n] - field[i]); // N(Φ,T,H)
+                let a_mem = W_MEM * self.mem[n][i]; // W_ΦM·M
+                // P_Φ(U): the metric stream drives the field. target24 is the normalized
+                // input pattern; map each vertex onto it (same index geometry as state_vec).
+                let ix = ((self.vertices[i][0] + 3.0) / 6.0 * 4.0).floor().clamp(0.0, 3.0) as usize;
+                let iy = ((self.vertices[i][1] + 3.0) / 6.0 * 6.0).floor().clamp(0.0, 5.0) as usize;
+                let a_input = W_INPUT * target24[ix * 6 + iy]
+                    + 0.02 * emb_mean.tanh()
+                    + 0.01 * emb_energy.tanh();
+                let total = dt * (a_diff + a_react + a_nonlocal + a_mem + a_input);
+                // Axiom 5: signed proposal recorded; Axiom 4: clamp gap is a recorded correction.
+                self.ledger.proposed += total;
+                let mut v = new_phi[n][i] + total;
+                if v > 3.0 {
+                    self.ledger.correction += v - 3.0;
+                    v = 3.0;
+                    self.correction_total += 1;
+                } else if v < -3.0 {
+                    self.ledger.correction += v + 3.0;
+                    v = -3.0;
+                    self.correction_total += 1;
+                }
+                new_phi[n][i] = v;
+
+                // Ṁ (eq 21): −Λ⊙M + W_MΦ·read(Φ); read = regional prototype of the snapshot
+                let mut m = new_mem[n][i] + dt * (-MEM_DECAY * self.mem[n][i] + proto[region][n]);
+                if m > 2.0 {
+                    m = 2.0;
+                    self.correction_total += 1;
+                } else if m < -2.0 {
+                    m = -2.0;
+                    self.correction_total += 1;
+                }
+                new_mem[n][i] = m;
+            }
+        }
+        self.ledger.steps += 1;
+
+        self.phi = new_phi;
+        self.mem = new_mem;
+
+        // Stabilized state evolution: input tracking + ring coupling + C guidance
+        // (guidance = pull toward the cognition block's prediction, eq 24/26).
         let field_avg = self
             .phi
             .iter()
@@ -535,18 +756,27 @@ impl EngineState {
             let curr = old[i];
             let next = old[(i + 1) % 24];
             let ring_coupling = 0.5 * (prev + next) - curr;
+            let guidance = GUIDE_W * (self.pred[i] - curr);
 
-            let phase = (self.tick as f64) * 0.02 + (i as f64) * 0.31 + (self.seed as f64 * 0.001);
-            let resonance_drive = (0.6 * phase.sin() + 0.4 * phase.cos()).clamp(-1.0, 1.0);
-            let target_drive = target24[i];
-
-            self.state_vec[i] = (curr
+            let mut v = curr
                 + 0.013 * field_avg
                 + 0.006 * field_std * (i as f64).sin()
-                + 0.11 * (target_drive - curr)
+                + 0.11 * (target24[i] - curr)
                 + 0.07 * ring_coupling
-                + 0.03 * resonance_drive)
-                .clamp(-1.0, 1.0);
+                + guidance;
+            if v > 1.0 {
+                v = 1.0;
+                self.correction_total += 1;
+            } else if v < -1.0 {
+                v = -1.0;
+                self.correction_total += 1;
+            }
+            self.state_vec[i] = v;
+        }
+
+        // G block on its slower timescale (spec §4.1)
+        if local_step % 20 == 0 {
+            self.geometry_step();
         }
 
         let stress = self.stress();
@@ -555,68 +785,66 @@ impl EngineState {
         self.tick = self.tick.wrapping_add(1);
     }
 
+    /// Eq 20: topology events are scored by utility-minus-cost and accepted/rejected.
+    /// Utility = stress anomaly (max/avg ratio beyond the 2.5x trigger); cost is predeclared per type.
+    fn scored_event(&mut self, cost: f64, stress: &[f64], op: impl FnOnce(&mut Self) -> bool) {
+        self.surgery_trials += 1;
+        if stress.is_empty() {
+            self.events_rejected += 1;
+            return;
+        }
+        let avg = stress.iter().sum::<f64>() / stress.len() as f64;
+        let max = stress.iter().copied().fold(0.0_f64, f64::max);
+        // Utility = stress concentration ABOVE its running baseline, minus cost.
+        // Calm streams: concentration ≈ baseline -> reject. Anomalous spikes: accept.
+        let concentration = (max - avg) / (max + 1e-9);
+        let utility = (concentration - self.conc_ema) - cost;
+        self.conc_ema = 0.95 * self.conc_ema + 0.05 * concentration;
+        if utility > 0.0 {
+            if op(self) {
+                self.surgery_events += 1;
+            }
+            self.events_accepted += 1;
+        } else {
+            self.events_rejected += 1;
+        }
+    }
+
     fn topology_surgery(&mut self, local_step: u64, stress: &[f64]) {
         if stress.is_empty() {
             return;
         }
 
-        let avg_stress = stress.iter().sum::<f64>() / stress.len() as f64;
-        let max_stress = stress.iter().copied().fold(0.0_f64, f64::max);
-
         if local_step % 20 == 0 {
-            self.surgery_trials += 1;
-            if self.edge_flip() {
-                self.surgery_events += 1;
-            }
+            self.scored_event(COST_EDGE_FLIP, stress, |s| s.edge_flip());
         }
 
-        if local_step % 60 == 0 && max_stress > 2.5 * avg_stress {
-            self.surgery_trials += 1;
-            if self.hole_create() {
-                self.surgery_events += 1;
-            }
+        if local_step % 60 == 0 {
+            self.scored_event(COST_HOLE, stress, |s| s.hole_create());
         }
 
         if local_step % 90 == 0 {
-            self.surgery_trials += 1;
-            if self.hole_close() {
-                self.surgery_events += 1;
-            }
+            self.scored_event(COST_HOLE, stress, |s| s.hole_close());
         }
 
         if local_step % 120 == 0 {
             if self.genus() < 12.0 {
-                self.surgery_trials += 1;
-                if self.handle_insert() {
-                    self.surgery_events += 1;
-                }
+                self.scored_event(COST_HANDLE, stress, |s| s.handle_insert());
             } else {
-                self.surgery_trials += 1;
-                if self.handle_collapse() {
-                    self.surgery_events += 1;
-                }
+                self.scored_event(COST_HANDLE, stress, |s| s.handle_collapse());
             }
         }
 
         if local_step % 200 == 0 {
-            self.surgery_trials += 1;
-            if self.bridge_insert() {
-                self.surgery_events += 1;
-            }
+            self.scored_event(COST_BRIDGE, stress, |s| s.bridge_insert());
         }
 
         if local_step % 300 == 0 {
-            self.surgery_trials += 1;
-            if self.bridge_delete() {
-                self.surgery_events += 1;
-            }
+            self.scored_event(COST_BRIDGE, stress, |s| s.bridge_delete());
         }
 
         if local_step % 420 == 0 {
-            self.surgery_trials += 1;
-            if self.face_merge() {
-                self.surgery_events += 1;
-            }
+            self.scored_event(COST_MERGE, stress, |s| s.face_merge());
         }
     }
 
@@ -692,33 +920,6 @@ impl EngineState {
         }
         for v in &mut out {
             *v /= self.n_fields as f64;
-        }
-        out
-    }
-
-    fn symbolic_forcing(&self) -> Vec<f64> {
-        let mut out = vec![0.0_f64; self.vertices.len()];
-        for (i, v) in self.vertices.iter().enumerate() {
-            let x = v[0];
-            let y = v[1];
-
-            let ix = (((x + 3.0) / 6.0) * 4.0).floor().clamp(0.0, 3.0) as usize;
-            let iy = (((y + 3.0) / 6.0) * 6.0).floor().clamp(0.0, 5.0) as usize;
-            let idx = ix * 6 + iy;
-
-            out[i] = (0.1 * self.state_vec[idx]).sin();
-        }
-        out
-    }
-
-    fn resonant_forcing(&self) -> Vec<f64> {
-        let mut out = vec![0.0_f64; self.vertices.len()];
-        for (i, v) in self.vertices.iter().enumerate() {
-            let x = v[0];
-            let y = v[1];
-            let theta = y.atan2(x);
-            let r = (x * x + y * y).sqrt();
-            out[i] = (12.0 * theta).cos() * (4.0 * r).sin();
         }
         out
     }

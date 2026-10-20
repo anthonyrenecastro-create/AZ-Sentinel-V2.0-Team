@@ -306,4 +306,5 @@ helm install phase-lock-gateway ./helm/phase-lock-gateway
 
 - Latency is ~150 ms per stabilize call (220-step mesh simulation in the Rust engine).
 - The drift score blends `baseline_drift` (65%) with the HRM mesh score (35%); see `docs/hrm-benchmark.md` for the measured detection comparison.
+- **HRM v2** (faithful reimplementation of HRM_FORMAL 4.0): memory, cognition (predictive latent + residual), adaptive geometry, hierarchy (regional prototypes), canonical bounded-cubic reaction, utility-scored topology events, and an Axiom 5 attribution ledger (`ledger_residual` ≈ 0). `hrm_score` is built from spec-named signals (prediction residual, field energy deviation, geometric stress) with declared diagnostic weights.
 - Telemetry counters are named for what they count: `high_risk_interventions` (red/high-risk decisions triggering fallback or human review — not confirmed prevented incidents), `missed_detection_total` (operator corrections on green-rated requests).

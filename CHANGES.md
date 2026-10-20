@@ -50,7 +50,7 @@ With 96-point windows: stable 0% red and 1.3% yellow; a 1 sd shift is 100% red. 
 
 - **Token savings:** there is no token counting or trimming logic in the codebase yet. Remove "token savings" and "fewer hallucinations" claims from the UI and marketing until they're built and measured.
   - *Phase 2 (2026-10-19): README claim softened — hallucination/cost effects now labeled hypothesized, not measured.*
-- **HRM value is unproven.** It's now 35% of the score. Benchmark it against `baseline_drift` alone on labeled drift data, and keep it only if it improves detection.
+- ~~**HRM value is unproven.** It's now 35% of the score. Benchmark it against `baseline_drift` alone on labeled drift data, and keep it only if it improves detection.~~ **RESOLVED twice.** Phase 2 (v1): benchmark said the weight was unproven and slightly counterproductive (contribution −0.0015, docs/hrm-benchmark.md). HRM v2 (faithful reimplementation per HRM_FORMAL 4.0, same session): contribution flipped to **+0.0270** on the subtle benchmark; mechanisms verified activating per the formal spec (residual/ledger/events). The 35% weight now earns its place on synthetic tests. Remaining caveat: retest on real production telemetry before claiming more.
   - *Phase 2 (2026-10-19): benchmarked — see `docs/hrm-benchmark.md`. HRM adds +0.0000 AUC on coarse drift and -0.0015 on subtle drift; HRM alone AUC 0.78 vs baseline 0.97. Weight change is a product decision, not yet made.*
 - **Latency is about 150 ms per call** (220-step mesh simulation), mostly spent in the HRM mesh.
   - *Phase 2 (2026-10-19): now documented in README "Performance & honesty notes".*

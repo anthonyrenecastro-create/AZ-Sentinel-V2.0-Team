@@ -17,6 +17,14 @@ BASELINE_DIAGNOSTIC_KEYS = (
     "psi",
     "embedding_shift",
     "hrm_score",
+    # HRM v2 formal-block diagnostics
+    "prediction_residual",
+    "memory_norm",
+    "geometry_energy",
+    "ledger_residual",
+    "correction_total",
+    "events_accepted",
+    "events_rejected",
 )
 
 
