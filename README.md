@@ -1,6 +1,6 @@
 # Sentinel Teams v2.0
 
-> **Proprietary** — Axiom Zeta Innovations LLC. All rights reserved. See [LICENSE](LICENSE).
+> **License: GNU AGPL-3.0.** This project is free software under the GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
 
 A collaborative AI reliability platform: a FastAPI gateway that stabilizes noisy LLM/RAG metric streams through a 24-D HRM manifold-surgery runtime (Rust), plus organizations, shared workspaces, role-based permissions, API key management, and audit logs for teams.
 
